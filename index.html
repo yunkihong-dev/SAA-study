@@ -193,9 +193,25 @@ html.theming,html.theming *,html.theming *::before,html.theming *::after{transit
 <main id="app"></main>
 <div class="toast" id="toast"></div>
 <script src="data.js"></script>
+<script src="data-clf-c02.js"></script>
 <script>
 "use strict";
-const Q = window.QUESTIONS || [];
+/* ---------- 시험 목록 ---------- 시험마다 문제·진도 저장 키·모의고사 조건이 다르다. 시험을 바꾸면 페이지를 다시 읽는다 */
+const EXAMS = {
+  saa: { id: "saa", code: "SAA-C03", name: "AWS Certified Solutions Architect – Associate", full: "AWS Solutions Architect Associate(SAA-C03)",
+         data: window.QUESTIONS || [], key: "saa-c03-study-v1", examKey: "saa-exam-session", source: "Examtopics + V18.35 한국어 덤프",
+         minutes: 130, pass: 72, passScore: 720 },
+  clf: { id: "clf", code: "CLF-C02", name: "AWS Certified Cloud Practitioner", full: "AWS Certified Cloud Practitioner(CLF-C02)",
+         data: window.QUESTIONS_CLF || [], key: "clf-c02-study-v1", examKey: "clf-exam-session", source: "CLF-C02 예제 문제집",
+         minutes: 90, pass: 70, passScore: 700,
+         cats: [["요금·지원", /요금|비용|청구|Budgets|Cost Explorer|Cost and Usage|Pricing Calculator|Support|지원 플랜|Savings Plans|예약 인스턴스|Reserved|스팟|프리 티어|통합 결제/],
+                ["클라우드 개념", /공동 책임|공유 책임|Well-Architected|Cloud Adoption Framework|CAF|리전|가용 영역|엣지 로케이션|탄력성|민첩성|규모의 경제|클라우드의 이점/]] },
+};
+const PICK_KEY = "aws-study-exam";
+let pickedId = null; try { pickedId = localStorage.getItem(PICK_KEY); } catch (e) {}
+const EX = EXAMS[pickedId] || EXAMS.saa;
+const Q = EX.data;
+{ const sw = document.querySelector(".exsw"); sw.textContent = EX.code + " ▾"; sw.setAttribute("aria-label", "시험 선택, 현재 " + EX.code); }
 const byId = new Map(Q.map(q => [q.id, q]));
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -222,6 +238,7 @@ const FOCUS = [
   ["성능·확장성", /성능|지연 시간|확장성|처리량|확장/],
   ["보안·규정준수", /보안|암호화|규정 준수|규정을 준수|권한|최소 권한|감사/],
 ];
+CATS.push(...(EX.cats || []));
 for (const q of Q) {
   const correct = q.opts.filter(o => q.ans.includes(o[0])).map(o => o[1]).join(" ");
   const core = q.q.join(" ") + " " + correct;
@@ -231,7 +248,7 @@ for (const q of Q) {
 const HL = /(최소한의 운영 오버헤드|운영 오버헤드|운영상 가장 효율적|가장 비용 효율적|비용 효율적|비용을 최소화|최소한의 비용|고가용성|가용성이 높|내결함성|최소한의 지연 시간|지연 시간|최소한의 변경|코드 변경|가장 안전|최소 권한|실시간|거의 실시간|서버리스|온프레미스|(?:두|세) 가지를 선택|조합을 선택|(?:2|3|두|세)개(?:를)? 선택|RPO|RTO|\d+\s?(?:밀리초|초|분|시간|일|년|개월|TB|GB|PB|MB))/g;
 
 /* ---------- 저장 ---------- */
-const KEY = "saa-c03-study-v1";
+const KEY = EX.key;
 let S = { att: {}, bm: [], exams: [], last: 1 };
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
@@ -247,7 +264,7 @@ const status = id => { const a = S.att[id]; return !a ? "new" : a.l ? "ok" : "ba
 /* ---------- GPT 질문용 프롬프트 ---------- */
 function gptPrompt(q, mine) {
   const lines = [
-    "AWS Solutions Architect Associate(SAA-C03) 시험 문제를 공부하고 있어. 아래 문제를 해설해줘.",
+    `${EX.full} 시험 문제를 공부하고 있어. 아래 문제를 해설해줘.`,
     "",
     `[문제 Q${q.id}]${q.ans.length > 1 ? ` (${q.ans.length}개 선택)` : ""}`,
     ...q.q,
@@ -351,31 +368,31 @@ function route() {
 addEventListener("hashchange", route);
 
 /* ---------- 시험 선택 ---------- */
-const PICK_KEY = "aws-study-exam";
+// 시험을 고른 적이 있거나 기존 SAA 진도가 있으면 선택 화면을 건너뛰고 바로 대시보드로 보냄
 let picked = false;
-// 기존 SAA 진도가 있으면 선택 화면을 건너뛰고 바로 대시보드로 보냄
-try { picked = !!(localStorage.getItem(PICK_KEY) || localStorage.getItem(KEY)); } catch (e) {}
+try { picked = !!(pickedId || localStorage.getItem(EXAMS.saa.key)); } catch (e) {}
 function selectExam() {
+  const solvedOf = x => { try { return Object.keys((JSON.parse(localStorage.getItem(x.key) || "{}").att) || {}).length; } catch (e) { return 0; } };
   $("#app").innerHTML = `
     <h1>어떤 시험을 공부할까요?</h1>
-    <p class="sub">시험을 고르면 해당 문제와 진도로 이동합니다.</p>
-    <div class="grid g2">
-      <button class="card excard" id="pickSaa">
-        <span class="code">SAA-C03</span>
-        <span class="name">AWS Certified Solutions Architect – Associate</span>
-        <span class="kbd">${Q.length}문항 · ${Object.keys(S.att).length}문항 풀이</span>
-      </button>
+    <p class="sub">시험을 고르면 해당 문제와 진도로 이동합니다. 진도는 시험별로 따로 저장됩니다.</p>
+    <div class="grid g3">
+      ${Object.values(EXAMS).map(x => `<button class="card excard" data-pick="${x.id}" ${x.id === EX.id && picked ? 'style="border-color:var(--brand)"' : ""}>
+        <span class="code">${x.code}</span>
+        <span class="name">${x.name}</span>
+        <span class="kbd">${x.data.length}문항 · ${solvedOf(x)}문항 풀이${x.id === EX.id && picked ? " · 현재" : ""}</span>
+      </button>`).join("")}
       <div class="card excard soon" aria-disabled="true">
         <span class="code">AIF-C01</span>
         <span class="name">AWS Certified AI Practitioner</span>
         <span class="tag multi">추후 업데이트 예정</span>
       </div>
     </div>`;
-  $("#pickSaa").onclick = () => {
-    picked = true;
-    try { localStorage.setItem(PICK_KEY, "saa"); } catch (e) {}
-    if (location.hash === "#/" || !location.hash) route(); else location.hash = "#/";
-  };
+  document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
+    try { localStorage.setItem(PICK_KEY, b.dataset.pick); } catch (e) {}
+    if (b.dataset.pick === EX.id) { picked = true; if (location.hash === "#/" || !location.hash) route(); else location.hash = "#/"; return; }
+    location.hash = "#/"; location.reload();   // 다른 시험: 문제·진도·분류를 처음부터 다시 읽는다
+  });
 }
 
 /* ---------- 대시보드 ---------- */
@@ -389,8 +406,8 @@ function home() {
   });
   const lastExam = S.exams[S.exams.length - 1];
   $("#app").innerHTML = `
-    <h1>AWS SAA-C03 학습</h1>
-    <p class="sub">Examtopics + V18.35 한국어 덤프 ${Q.length}문항 · 진도는 이 브라우저에 자동 저장됩니다</p>
+    <h1>AWS ${EX.code} 학습</h1>
+    <p class="sub">${EX.source} ${Q.length}문항 · 진도는 이 브라우저에 자동 저장됩니다</p>
     <div class="grid g4">
       <div class="card stat"><div class="k">푼 문제</div><div class="v">${solved}<small style="font-size:14px;color:var(--muted)"> / ${Q.length}</small></div><div class="prog"><i style="width:${pct(solved, Q.length)}%"></i></div></div>
       <div class="card stat"><div class="k">최근 정답률</div><div class="v">${pct(ok, solved)}%</div><div class="kbd">각 문항 마지막 시도 기준</div></div>
@@ -417,7 +434,7 @@ function home() {
   $("#exportBtn").onclick = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" }));
-    a.download = `saa-progress-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    a.download = `${EX.id}-progress-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   };
   $("#importIn").onchange = async e => {
     try { S = Object.assign({ att: {}, bm: [], exams: [] }, JSON.parse(await e.target.files[0].text())); save(); toast("불러왔습니다"); home(); } catch (_) { toast("파일을 읽지 못했습니다"); }
@@ -552,15 +569,16 @@ function startPractice({ ids, start, instant = false }) {
 }
 
 /* ---------- 모의고사 ---------- */
-const EXAM_KEY = "saa-exam-session";
+const EXAM_KEY = EX.examKey;
+const exMin = n => Math.round(n * EX.minutes / 65);
 function exam() {
   let saved = null; try { saved = JSON.parse(localStorage.getItem(EXAM_KEY) || "null"); } catch (e) {}
   $("#app").innerHTML = `
-    <h1>모의고사</h1><p class="sub">실제 시험처럼 65문항 · 130분. 끝까지 정답을 보여주지 않고 제출 후 채점합니다. 합격선은 720/1000(약 72%)로 계산해요.</p>
+    <h1>모의고사</h1><p class="sub">실제 시험처럼 65문항 · ${EX.minutes}분. 끝까지 정답을 보여주지 않고 제출 후 채점합니다. 합격선은 ${EX.passScore}/1000(약 ${EX.pass}%)로 계산해요.</p>
     <div class="card">
       ${saved ? `<p><b>진행 중인 모의고사가 있습니다.</b> ${saved.ids.length}문항 중 ${Object.keys(saved.ans).length}문항 답함</p><div class="row" style="margin-bottom:16px"><button class="btn primary" id="resume">이어서 응시</button><button class="btn" id="discard">버리기</button></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">` : ""}
       <label class="f" style="margin-top:0">문항 수</label>
-      <div class="chips" id="cnt">${[20, 40, 65].map(n => `<button class="chip ${n === 65 ? "on" : ""}" data-n="${n}">${n}문항 · ${Math.round(n * 2)}분</button>`).join("")}</div>
+      <div class="chips" id="cnt">${[20, 40, 65].filter(n => n <= Q.length).map(n => `<button class="chip ${n === 65 ? "on" : ""}" data-n="${n}">${n}문항 · ${exMin(n)}분</button>`).join("")}</div>
       <label class="f">출제 범위</label>
       <div class="chips" id="src"><button class="chip on" data-s="all">전체 무작위</button><button class="chip" data-s="new">안 푼 문제 우선</button><button class="chip" data-s="bad">오답 우선</button></div>
       <div class="row" style="margin-top:20px"><span class="spacer"></span><button class="btn primary" id="startEx">시작</button></div>
@@ -573,7 +591,7 @@ function exam() {
     const pri = src === "all" ? [] : shuffle(Q.filter(q => status(q.id) === src).map(q => q.id));
     const rest = shuffle(Q.map(q => q.id).filter(id => !pri.includes(id)));
     const ids = [...pri, ...rest].slice(0, n);
-    runExam({ ids, ans: {}, flag: [], cur: 0, end: Date.now() + n * 2 * 60000, start: Date.now() });
+    runExam({ ids, ans: {}, flag: [], cur: 0, end: Date.now() + exMin(n) * 60000, start: Date.now() });
   };
 }
 function runExam(E) {
@@ -646,13 +664,13 @@ function runExam(E) {
 let examMine = {};
 function examResult(res, score, correct) {
   examMine = Object.fromEntries(res.map(r => [r.id, r.mine]));
-  const pass = score >= 72;
+  const pass = score >= EX.pass;
   const catStat = CATS.map(([name]) => { const r = res.filter(x => byId.get(x.id).cats.includes(name)); return { name, n: r.length, c: r.filter(x => x.ok).length }; }).filter(x => x.n);
   $("#app").innerHTML = `
     <h1>모의고사 결과</h1>
     <div class="card" style="text-align:center">
       <div class="score" style="color:${pass ? "var(--ok)" : "var(--bad)"}">${score}%</div>
-      <p style="margin:0">${correct} / ${res.length} 정답 · 환산 약 ${Math.round(100 + score * 9)}점 · <b>${pass ? "합격선 통과" : "합격선(72%) 미달"}</b></p>
+      <p style="margin:0">${correct} / ${res.length} 정답 · 환산 약 ${Math.round(100 + score * 9)}점 · <b>${pass ? "합격선 통과" : `합격선(${EX.pass}%) 미달`}</b></p>
     </div>
     <h2>영역별</h2>
     <div class="card bars">${catStat.map(r => `<div class="r"><b>${r.name}</b><span class="t"><i style="width:${r.c / r.n * 100}%;background:var(--ok)"></i><i style="width:${(r.n - r.c) / r.n * 100}%;background:var(--bad)"></i></span><span class="kbd">${r.c}/${r.n}</span></div>`).join("")}</div>
@@ -731,7 +749,40 @@ function search() {
 }
 
 /* ---------- 핵심요약 ---------- */
+function tipsClf() {
+  const sec = (title, items) => `<h2>${title}</h2><div class="card tips"><dl>${items.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>`;
+  $("#app").innerHTML = `<h1>핵심요약</h1><p class="sub">CLF-C02는 설계가 아니라 "이 설명에 맞는 서비스·개념이 무엇인가"를 묻습니다. 비슷한 서비스끼리 구분하는 것이 핵심입니다.</p>
+  ${sec("클라우드 개념", [
+    ["공동 책임 모델", "<b>AWS</b> = 클라우드 <b>자체</b>의 보안(데이터센터·하드웨어·가상화 계층·관리형 서비스의 인프라). <b>고객</b> = 클라우드 <b>안</b>의 보안(데이터, IAM, EC2 게스트 OS 패치, 보안 그룹, 암호화 설정). 관리형일수록 AWS 몫이 커진다."],
+    ["클라우드의 이점", "초기 투자(CapEx) → 쓴 만큼 내는 변동 비용, 규모의 경제, 용량 추측 불필요, 속도·민첩성, 데이터센터 운영 부담 제거, 몇 분 만에 전 세계 배포."],
+    ["Well-Architected 6개 기둥", "운영 우수성 · 보안 · 안정성 · 성능 효율성 · 비용 최적화 · 지속 가능성. 문제의 설명이 어느 기둥인지 고르는 유형."],
+    ["Cloud Adoption Framework 6개 관점", "비즈니스 · 사람 · 거버넌스 · 플랫폼 · 보안 · 운영."],
+    ["글로벌 인프라", "<b>리전</b>(지리적 영역) ⊃ <b>가용 영역</b>(서로 떨어진 데이터센터 묶음, 고가용성의 단위) · <b>엣지 로케이션</b>(CloudFront·Route 53, 사용자 가까이). 리전 선택 기준: 규정(데이터 거주지), 지연 시간, 서비스 제공 여부, 요금."],
+  ])}
+  ${sec("보안·규정 준수 — 헷갈리는 서비스 구분", [
+    ["누가 무엇을 했나", "API 호출 기록·감사 → <b>CloudTrail</b>. 리소스 구성 변경 이력·규칙 준수 → <b>AWS Config</b>. 지표·로그·알람 → CloudWatch."],
+    ["탐지", "위협 탐지(이상 행위) → <b>GuardDuty</b>. 소프트웨어 취약점 스캔(EC2·컨테이너 이미지·Lambda) → <b>Inspector</b>. S3의 민감 데이터(개인정보) → <b>Macie</b>."],
+    ["방어", "DDoS → <b>Shield</b>. SQL 인젝션·XSS 등 웹 공격 → <b>WAF</b>. 인스턴스 단위 방화벽 → 보안 그룹, 서브넷 단위 → 네트워크 ACL."],
+    ["점검·보고서", "모범 사례 점검(비용 최적화·성능·보안·내결함성·서비스 한도) → <b>Trusted Advisor</b>. AWS의 규정 준수 보고서(SOC, ISO 등) 내려받기 → <b>AWS Artifact</b>."],
+    ["IAM", "루트 사용자는 MFA를 켜고 일상 작업에 쓰지 않는다. 최소 권한. 역할 = 임시 자격 증명(STS). 여러 계정 권한 상한 → Organizations SCP."],
+  ])}
+  ${sec("요금·청구·지원", [
+    ["비용 도구", "쓰기 <b>전</b> 견적 → <b>Pricing Calculator</b>. 쓴 <b>뒤</b> 분석·추세·예측 → <b>Cost Explorer</b>. 임계값 넘으면 알림 → <b>Budgets</b>. 가장 상세한 원본 데이터 → Cost and Usage Report."],
+    ["EC2 구매 옵션", "짧고 예측 불가 → 온디맨드. 1~3년 꾸준 → <b>Savings Plans / 예약 인스턴스</b>. 중단돼도 되는 작업 → <b>스팟</b>(최대 할인). 라이선스·규정상 전용 서버 → Dedicated Host."],
+    ["데이터 전송", "AWS로 <b>들어오는</b> 데이터는 무료, <b>나가는</b> 데이터에 요금. 같은 리전의 서비스 간 전송은 대체로 무료 또는 저렴."],
+    ["여러 계정", "<b>Organizations 통합 결제</b> → 청구서 하나 + 사용량 합산 볼륨 할인."],
+    ["Support 플랜", "기술 지원 케이스는 유료 플랜부터. Trusted Advisor 전체 검사 · 24시간 전화/채팅 → Business 이상. 전담 기술 계정 관리자(TAM) → Enterprise 계열. 플랜 구성은 바뀔 수 있으니 시험 전 공식 페이지를 확인."],
+  ])}
+  ${sec("핵심 서비스 한 줄 구분", [
+    ["컴퓨팅", "가상 서버 → EC2. 서버 없이 코드 실행 → <b>Lambda</b>. 컨테이너를 서버 관리 없이 → Fargate. 코드만 올리면 환경 구성 → Elastic Beanstalk."],
+    ["스토리지", "객체 → <b>S3</b>. EC2 하나에 붙는 블록 → EBS. 여러 인스턴스 공유 파일 → EFS. 장기 보관 → S3 Glacier. 오프라인 대량 이전 → Snow 계열."],
+    ["데이터베이스", "관계형 관리형 → <b>RDS</b>/Aurora. 키-값 서버리스 → <b>DynamoDB</b>. 데이터 웨어하우스 → Redshift. 인메모리 캐시 → ElastiCache."],
+    ["네트워크", "격리된 가상 네트워크 → VPC. DNS → Route 53. 콘텐츠 전송(CDN) → <b>CloudFront</b>. 전용선 → Direct Connect, 암호화 터널 → VPN."],
+    ["관리·배포", "코드로 인프라 생성 → <b>CloudFormation</b>. 여러 계정 관리 → Organizations. 서비스 상태·내 계정에 영향 주는 이벤트 → AWS Health Dashboard."],
+  ])}`;
+}
 function tips() {
+  if (EX.id === "clf") return tipsClf();
   const sec = (title, items) => `<h2>${title}</h2><div class="card tips"><dl>${items.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>`;
   $("#app").innerHTML = `<h1>핵심요약</h1><p class="sub">덤프에서 반복되는 "키워드 → 정답 서비스" 패턴. 문제 속 노란 하이라이트가 바로 이 조건들입니다.</p>
   ${sec("문제 조건 읽는 법", [
